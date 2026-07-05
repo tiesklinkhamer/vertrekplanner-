@@ -1,0 +1,7 @@
+{
+  "name": "@vertrekplanner/scoring-engine",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "src/index.js",
+  "description": "Framework-agnostic scoring logic. No React, no DOM. Reusable by web and future mobile app."
+}
