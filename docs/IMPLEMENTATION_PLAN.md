@@ -50,37 +50,49 @@ Ordered by effort-to-value ratio: do the cheap high-value ones first.
 **Effort:** ~1 day, mostly the CSV parsing and the annual-resource-lookup
 logic.
 
-## Phase 3 — Hourly ETA curve via Google Routes API (paid, real key)
+## Phase 3 — Hourly ETA curve: TomTom Traffic Stats first, Google Routes only for uncached live lookups
+
+**CORRECTED (see docs/ROADMAP.md Step 4):** the original version of this
+phase proposed caching Google Routes API results by route+date to control
+cost. That violates Google Maps Platform's Terms of Service — caching or
+storing traffic content beyond short latency-only caching is explicitly
+prohibited, including caching specifically to reduce fees. Do not build
+that. Revised approach below.
 
 **Replaces:** `DEFAULT_HOUR_CURVE`, the single generic intraday shape
 currently used for every day and every route.
 
-**Status:** stub in `apps/server/src/providers/googleRoutes.js`, using
-`departureTime` + `trafficModel: BEST_GUESS`, which Google explicitly
-documents as using historical time-of-day/day-of-week patterns for
-future dates.
+**Primary source: TomTom Traffic Stats / Historical Traffic Volumes.**
+This product is explicitly licensed for statistical reuse — query a
+route once, get back a durable speed/duration profile, cache and reuse
+it freely. This is what should actually build the per-route hour curve.
 
-**Before wiring this up for real, decide:**
-- **Cost control.** Sweeping 24 hourly departure times per (route, date)
-  query is 24 billed requests. For a 14-day date-range search that's up
-  to 336 calls per user session. Mitigations, in order of preference:
-  1. Cache by (rounded origin/destination, date) — most users are
-     leaving from a handful of Dutch cities, so cache hits should be high
-     once traffic picks up.
-  2. Sample fewer hours (e.g. every 2 hours = 12 calls) and interpolate.
-  3. Only fetch the full 24-hour curve for the top 3 candidate days from
-     the cheaper day-level score, not every day in the range.
+- **Validate before integrating.** Pull one real route (e.g. Amsterdam →
+  Antibes) for a past summer week via the TomTom MOVE trial portal and
+  compare its shape to `DEFAULT_HOUR_CURVE`. If the real shape differs
+  meaningfully, rebuild the default curve from it before wiring up the
+  API — the curve itself is a data question, not just a plumbing one.
+- Requires a TomTom account/trial; Route Analysis returns route-based and
+  segment-based statistics in JSON.
+
+**Secondary source: Google Routes API for live, uncached lookups only.**
+Useful for last-mile accuracy close to actual departure (genuine live
+conditions TomTom's historical product won't have), but every call must
+be used immediately and not persisted — no route+date caching, no
+building a derived dataset from repeated calls.
+
+**Still needed regardless of which API:**
 - **Origin/destination resolution.** The current UI only takes a country
   name. This phase needs an actual origin (ask for a Dutch city/postcode)
   and a destination (city, not just country) to compute a real route.
   That's a UI change, not just a backend one.
 - **Geocoding.** Turning "Amsterdam" / "Côte d'Azur" into lat/lng needs a
-  geocoder — Google's Geocoding API is the obvious pairing but adds
-  another billed call; consider a free geocoder (Nominatim/OSM) for this
-  low-precision use case instead.
+  geocoder. Use a free geocoder (Nominatim/OSM) for this — good enough
+  precision for city-level input, and avoids yet another billed API.
 
-**Effort:** ~2-3 days including the UI changes for real origin/destination
-input and the caching layer.
+**Effort:** ~3-4 days: TomTom validation + integration, UI changes for
+real origin/destination input, and (if used) the careful no-persistence
+handling for Google Routes.
 
 ## Phase 4 — NDW historical speeds (free, no key) — optional cross-check
 
